@@ -211,7 +211,7 @@ button:focus-visible, input:focus-visible, .row:has(.row-range:focus-visible) {
 /* ---------- Buttons ---------- */
 .btn {
   height: 36px; padding: 0 14px; border: 0; border-radius: var(--r-s);
-  font-size: 13px; font-weight: 600; letter-spacing: -0.005em;
+  font-size: 13px; font-weight: 600; letter-spacing: -0.005em; text-decoration: none;
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   transition: background 120ms, transform 120ms;
 }

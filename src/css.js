@@ -1,12 +1,19 @@
 // Static CSS / HTML translations of the current scene, for teams that want a
 // plain `background:` rule or a div-based element instead of the SVG.
-import { BG, resolvedStops, mulberry32, hexToRgb } from './state.js';
+import { pageColor, resolvedStops, mulberry32, hexToRgb, curtainBands } from './state.js';
 import { expandStops, luminance, mixHex } from './color.js';
 
 const n = x => Math.round(x * 100) / 100;
 
 function stopList(stops, fmt = s => `${n(s.pos)}%`) {
   return stops.map(s => `${s.color} ${fmt(s)}`).join(', ');
+}
+
+/** Abramowitz–Stegun erf, plenty for a soft band edge. */
+function erf(x) {
+  const s = Math.sign(x), a = Math.abs(x), t = 1 / (1 + 0.3275911 * a);
+  const y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-a * a);
+  return s * y;
 }
 
 function rgba(hex, alpha) {
@@ -20,7 +27,7 @@ function rgba(hex, alpha) {
  */
 export function toCSS(state) {
   const W = state.canvas.w, H = state.canvas.h;
-  const bg = BG[state.mode];
+  const bg = pageColor(state);
   const raw = resolvedStops(state);
   // OKLCH with no smoothing maps to CSS's own `in oklch`; anything else is baked into sub-stops.
   const nativeOklch = state.interp === 'oklch' && state.smooth === 0;
@@ -31,10 +38,44 @@ export function toCSS(state) {
   if (state.motion[state.type] !== 'none') notes.push('Motion is not included in the CSS export. Use the SVG export for the animated version.');
   if (state.grain > 0) notes.push('Grain is not included in the CSS export.');
 
+  // Partner accent as an extra layer on top of the background image.
+  const ac = state.accent;
+  const hasAccent = /^#[0-9a-f]{6}$/i.test(ac?.color || '');
+  const accentLayer = () => {
+    const R = Math.max(W, H) * ac.size / 100, s = ac.strength / 100;
+    const core = Math.min(1, s * 1.4), k = 1.5 + (1 - s);
+    const at = t => { const e = t * t * (3 - 2 * t); return rgba(mixHex(ac.color, '#FFFFFF', 0.6 * e), core * Math.pow(1 - e, k)); };
+    return `radial-gradient(${n(R / W * 100)}% ${n(R / H * 100)}% at ${n(ac.x)}% ${n(ac.y)}%, ${at(0)} 0%, ${at(0.25)} 25%, ${at(0.5)} 50%, ${at(0.75)} 75%, ${at(1)} 100%),\n    `;
+  };
+  const layers = hasAccent && state.type !== 'mesh' ? accentLayer() : '';
+  if (hasAccent && (state.type === 'flow' || state.type === 'stripes')) notes.push('The accent is not included for this type; use the SVG or PNG export.');
+
+  if (state.type === 'curtain') {
+    // One horizontal profile through the middle of the bands, as a gradient
+    // tilted by the average lean. Per-band twist and motion don't survive.
+    const p = state.curtain;
+    const { bg: page, bands } = curtainBands(state, W, H);
+    const S = (p.soft ?? 55) / 100 * W * 0.07 + 2;
+    const N = 48, list = [];
+    for (let i = 0; i <= N; i++) {
+      const x = W * i / N;
+      let c = page;
+      for (const b of bands) {
+        const { l, r, o } = b.at(0.5), sg = S * b.haze * Math.SQRT2;
+        const cov = o * 0.5 * (erf((x - l) / sg) - erf((x - r) / sg));
+        if (cov > 0.002) c = mixHex(c, b.color, Math.min(1, cov), 'srgb');
+      }
+      list.push({ color: c, pos: 100 * i / N });
+    }
+    notes.push('CSS keeps one row through the middle; the taper and fade along each column are in the SVG/PNG.');
+    const css = `background-color: ${page};\nbackground-image: ${layers}linear-gradient(${n(90 + p.lean)}deg, ${stopList(list)});`;
+    return { css, note: notes.join(' ') };
+  }
+
   if (state.type === 'radial') {
     const p = state.radial;
     if (p.rot) notes.push('CSS radial-gradient cannot rotate an ellipse; the rotation was dropped.');
-    const css = `background-color: ${bg};\nbackground-image: radial-gradient(${n(p.rx)}% ${n(p.ry)}% at ${n(p.cx)}% ${n(p.cy)}%${space}, ${stopList(stops)});`;
+    const css = `background-color: ${bg};\nbackground-image: ${layers}radial-gradient(${n(p.rx)}% ${n(p.ry)}% at ${n(p.cx)}% ${n(p.cy)}%${space}, ${stopList(stops)});`;
     return { css, note: notes.join(' ') };
   }
 
@@ -42,7 +83,7 @@ export function toCSS(state) {
     const p = state.linear;
     const k = p.length / 100;
     const scaled = stops.map(s => ({ color: s.color, pos: 50 + (s.pos - 50) * k }));
-    const css = `background-color: ${bg};\nbackground-image: linear-gradient(${n(p.angle)}deg${space}, ${stopList(scaled)});`;
+    const css = `background-color: ${bg};\nbackground-image: ${layers}linear-gradient(${n(p.angle)}deg${space}, ${stopList(scaled)});`;
     return { css, note: notes.join(' ') };
   }
 

@@ -1,6 +1,6 @@
 // SVG renderer. One code path drives the live preview (CSS keyframes inside the
 // SVG), the PNG raster (static frame at time t) and the embeddable snippet.
-import { BG, TAU, resolvedStops, duration, mulberry32, clamp } from './state.js';
+import { TAU, resolvedStops, duration, mulberry32, clamp, curtainBands, pageColor } from './state.js';
 import { expandStops, luminance, mixHex } from './color.js';
 
 const n = x => Math.round(x * 100) / 100;
@@ -34,7 +34,7 @@ export function renderSVG(state, o = {}) {
   const { animate = false, t = 0, elapsed = 0, uid = 'acx', reducedMotion = true } = o;
   const W = state.canvas.w, H = state.canvas.h;
   const width = o.width ?? W, height = o.height ?? H;
-  const bg = BG[state.mode];
+  let bg = pageColor(state);
   const raw = resolvedStops(state);
   const stops = expandStops(raw, { interp: state.interp, smooth: state.smooth / 100, perSegment: 16 });
   const D = duration(state.motion.speed);
@@ -64,6 +64,38 @@ export function renderSVG(state, o = {}) {
   const stopXML = (list, obb = false) => list.map(s => `<stop offset="${obb ? n(s.pos / 100) : n(s.pos) + '%'}" stop-color="${s.color}"${s.opacity != null ? ` stop-opacity="${n(s.opacity)}"` : ''}/>`).join('');
 
   let body = '';
+
+  if (state.type === 'curtain') {
+    // Vertical light bands, blurred almost only sideways so they stay tall and
+    // clean, over the ramp's edge colour. Two blur strengths so some edges read
+    // crisper than others, like light through ribbed glass.
+    const p = state.curtain;
+    const field = curtainBands(state, W, H);
+    bg = field.bg;
+    // Grey columns over the neon field; each fades along its length through a
+    // vertical opacity gradient, then one wide blur melts every edge.
+    const S = (p.soft ?? 55) / 100 * W * 0.07 + 2;
+    for (const [key, k] of [['cb1', 1], ['cb2', 1.8]]) {
+      defs.push(`<filter id="${id(key)}" filterUnits="userSpaceOnUse" x="${-W}" y="${-H}" width="${3 * W}" height="${3 * H}" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="${n(S * k)} ${n(S * k * 0.6)}"/></filter>`);
+    }
+    const ext = H * 0.5;
+    kfs.drift = t => ({ tx: a * 0.08 * W * Math.sin(TAU * t) });
+    const els = field.bands.map((b, i) => {
+      const yt = -ext, yb = H + ext, STEPS = 24;
+      const L = [], Rr = [];
+      for (let j = 0; j <= STEPS; j++) {
+        const y = yt + (yb - yt) * j / STEPS, { l, r } = b.at(y / H);
+        L.push(`${n(l)},${n(y)}`); Rr.push(`${n(r)},${n(y)}`);
+      }
+      defs.push(`<linearGradient id="${id('cg' + i)}" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="${n(H)}"><stop offset="0" stop-color="${b.color}" stop-opacity="${n(b.ot)}"/><stop offset="1" stop-color="${b.color}" stop-opacity="${n(b.ob)}"/></linearGradient>`);
+      const el = `<polygon points="${L.join(' ')} ${Rr.reverse().join(' ')}" fill="url(#${id('cg' + i)})"/>`;
+      kfs['s' + i] = t => ({ tx: a * 0.05 * W * Math.sin(TAU * (t + b.ph)) });
+      kfs['b' + i] = t => ({ sx: 1 + a * 0.3 * Math.sin(TAU * (t + b.ph)) });
+      const key = kind === 'sway' ? 's' + i : kind === 'breathe' ? 'b' + i : null;
+      return `<g filter="url(#${id(b.haze > 1 ? 'cb2' : 'cb1')})">${mover('c' + i, b.x, H / 2, key, 0, el)}</g>`;
+    });
+    body = mover('cd', W / 2, H / 2, kind === 'drift' ? 'drift' : null, 0, els.join(''));
+  }
 
   if (state.type === 'radial') {
     const p = state.radial;
@@ -180,6 +212,36 @@ export function renderSVG(state, o = {}) {
     };
     body = stack('a');
     if (p.mirror) body += `<g transform="rotate(180 ${n(W / 2)} ${n(H / 2)})">${stack('b')}</g>`;
+  }
+
+  // Accent: a partner colour washed in from one corner, over whatever is below.
+  const ac = state.accent;
+  if (ac && state.type === 'curtain' && /^#[0-9a-f]{6}$/i.test(ac.color || '')) {
+    // On a curtain the partner colour is one more column of light, leaning
+    // with the others and fading out along its length from the anchor corner,
+    // so it belongs to the bands instead of sitting on top as a blob.
+    const s = ac.strength / 100, p = state.curtain;
+    const top = ac.y < 50, cx = W * ac.x / 100, w = W * ac.size / 100 * 0.42;
+    const k = Math.tan((p.lean ?? 8) * Math.PI / 180) * H;
+    const at = v => { const c = cx + k * ((top ? 0 : 1) - v); return [c - w / 2 * (1.25 - 0.5 * Math.abs(v - (top ? 0 : 1))), c + w / 2 * (1.25 - 0.5 * Math.abs(v - (top ? 0 : 1)))]; };
+    const L = [], Rr = [];
+    for (let j = 0; j <= 24; j++) { const y = -H * 0.5 + 2 * H * j / 24, [l, r] = at(y / H); L.push(`${n(l)},${n(y)}`); Rr.push(`${n(r)},${n(y)}`); }
+    const col = mixHex(ac.color, '#FFFFFF', 0.12), o = Math.min(1, s * 1.45);
+    defs.push(`<linearGradient id="${id('acg')}" gradientUnits="userSpaceOnUse" x1="0" y1="${top ? 0 : n(H)}" x2="0" y2="${top ? n(H) : 0}"><stop offset="0" stop-color="${col}" stop-opacity="${n(o)}"/><stop offset=".45" stop-color="${mixHex(col, '#FFFFFF', 0.3)}" stop-opacity="${n(o * 0.55)}"/><stop offset="1" stop-color="${mixHex(col, '#FFFFFF', 0.6)}" stop-opacity="0"/></linearGradient>`);
+    body += `<g filter="url(#${id('cb2')})"><polygon points="${L.join(' ')} ${Rr.reverse().join(' ')}" fill="url(#${id('acg')})"/></g>`;
+  } else if (ac && state.type !== 'mesh' && /^#[0-9a-f]{6}$/i.test(ac.color || '')) {
+    const R = Math.max(W, H) * ac.size / 100, s = ac.strength / 100;
+    const fall = [];
+    // Fade through a light tint of the accent rather than the raw colour: half
+    // transparent orange over mint averages to khaki, a pale tint reads as light.
+    for (let k = 0; k <= 12; k++) {
+      const tt = k / 12, e = tt * tt * (3 - 2 * tt);
+      // The core stays close to opaque so the partner colour is itself, not a
+      // blend with mint; strength mostly sets how far it reaches.
+      fall.push(`<stop offset="${n(tt)}" stop-color="${mixHex(ac.color, '#FFFFFF', 0.6 * e)}" stop-opacity="${n(Math.min(1, s * 1.4) * Math.pow(1 - e, 1.5 + (1 - s)))}"/>`);
+    }
+    defs.push(`<radialGradient id="${id('accent')}" gradientUnits="userSpaceOnUse" cx="${n(W * ac.x / 100)}" cy="${n(H * ac.y / 100)}" r="${n(R)}">${fall.join('')}</radialGradient>`);
+    body += `<rect width="${W}" height="${H}" fill="url(#${id('accent')})"/>`;
   }
 
   // Dither: add ±1-2 levels of tiled noise to the whole scene so slow ramps

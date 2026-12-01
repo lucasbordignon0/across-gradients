@@ -1,7 +1,7 @@
 import {
-  BG, PALETTES, CANVAS_PRESETS, TYPES, MOTIONS, LOOKS, BLENDS, INTERPS,
-  defaultState, paletteStops, applyLook, duration, encodeState, decodeState, clamp, mixHex, resolvedStops,
-  ensureMeshPoints, meshPointColor,
+  PALETTES, CANVAS_PRESETS, TYPES, MOTIONS, LOOKS, BLENDS, INTERPS, ACCENT_ANCHORS,
+  defaultState, paletteStops, applyLook, findLook, duration, encodeState, decodeState, clamp, mixHex, resolvedStops,
+  ensureMeshPoints, meshPointColor, pageColor,
 } from './state.js';
 import { renderSVG, renderPNG } from './render.js';
 import { toCSS } from './css.js';
@@ -10,9 +10,41 @@ import AcrossMesh from './mesh.js';
 import { h, section, slider, segmented, button, toggle, toast, copyText, download } from './ui.js';
 
 // ---- State -----------------------------------------------------------------
-/** Fresh sessions open on the Halo look; Core (the site's raw CSS) stays one click away. */
-const startState = () => applyLook(defaultState(), LOOKS.find(l => l.id === 'halo'));
-let state = (location.hash.startsWith('#s=') && decodeState(location.hash.slice(3))) || startState();
+/** Fresh sessions open on Curtain, the 2026 look; Core (the site's raw CSS) stays one click away. */
+const startState = () => applyLook(defaultState(), findLook('curtain'));
+
+/**
+ * Query-string recipe, for people and agents who want a link instead of a hash:
+ *   ?look=veil&w=1200&h=630&seed=9&accent=FC72FF&anchor=tr&still=1
+ * Unknown keys are ignored. A #s= hash (Copy link) wins over the query.
+ */
+function stateFromQuery(qs) {
+  const q = new URLSearchParams(qs);
+  if (![...q.keys()].length) return null;
+  const look = q.get('look') && findLook(q.get('look'));
+  const s = applyLook(defaultState(), look || findLook('curtain'));
+  if (q.get('palette') && PALETTES.some(p => p.id === q.get('palette'))) { s.palette = q.get('palette'); s.stops = paletteStops(s.palette); }
+  const preset = CANVAS_PRESETS.find(p => p.id === q.get('size'));
+  if (preset) s.canvas = { preset: preset.id, w: preset.w, h: preset.h };
+  const w = +q.get('w'), hh = +q.get('h');
+  if (w && hh) s.canvas = { preset: 'custom', w: clamp(Math.round(w), 64, 8192), h: clamp(Math.round(hh), 64, 8192) };
+  const seed = +q.get('seed');
+  if (seed) {
+    if (s.type === 'curtain') s.curtain.seed = seed;
+    if (s.type === 'flow') s.flow.seed = seed;
+    if (s.type === 'mesh') s.mesh.seed = seed;
+  }
+  const accent = (q.get('accent') || '').replace('#', '');
+  if (/^[0-9a-f]{6}$/i.test(accent)) {
+    const a = ACCENT_ANCHORS.find(x => x[0] === q.get('anchor')) || ACCENT_ANCHORS[0];
+    s.accent = { ...s.accent, color: '#' + accent.toUpperCase(), x: a[2], y: a[3] };
+  }
+  if (q.has('mint')) s.curtain.balance = clamp(+q.get('mint') || 66, 10, 90);
+  if (q.has('grain')) s.grain = clamp(+q.get('grain') || 0, 0, 100);
+  if (q.get('still') === '1') s.motion = { ...s.motion, [s.type]: 'none' };
+  return s;
+}
+let state = (location.hash.startsWith('#s=') && decodeState(location.hash.slice(3))) || stateFromQuery(location.search) || startState();
 
 const clock = { t0: performance.now(), pausedAt: null,
   elapsed() { return ((this.pausedAt ?? performance.now()) - this.t0) / 1000; },
@@ -84,7 +116,7 @@ function meshScene(s, W, H, t) {
   const m = s.mesh; ensureMeshPoints(s);
   const pts = m.points.map(p => ({ x: p.x, y: p.y, color: meshPointColor(s, p), ph1: p.ph1, ph2: p.ph2 }));
   const g = AcrossMesh.resolve({ W, H, cols: m.cols, rows: m.rows, points: pts, motion: { kind: s.motion.mesh, amount: s.motion.amount / 100, t } });
-  return { cols: g.cols, rows: g.rows, points: g.points, bg: AcrossMesh.hexToRgb01(BG[s.mode]), dither: 0.02, grain: s.grain / 100 * 0.5, seed: m.seed };
+  return { cols: g.cols, rows: g.rows, points: g.points, bg: AcrossMesh.hexToRgb01(pageColor(s)), dither: 0.02, grain: s.grain / 100 * 0.5, seed: m.seed };
 }
 function drawMesh() {
   if (!meshRenderer) {
@@ -171,6 +203,7 @@ function togglePoints() {
 /** Randomise the composition of the current type within tasteful ranges. */
 function shuffle() {
   const r = (lo, hi, d = 0) => +(lo + Math.random() * (hi - lo)).toFixed(d);
+  if (state.type === 'curtain') setSub('curtain', { seed: r(1, 99) });
   if (state.type === 'mesh') { selectedPoint = -1; setSub('mesh', { seed: r(1, 99) }); }
   if (state.type === 'flow') setSub('flow', { seed: r(1, 99) });
   if (state.type === 'radial') setSub('radial', { cx: r(15, 85), cy: r(10, 100), rx: r(45, 110), ry: r(30, 80), rot: r(-60, 60) });
@@ -218,9 +251,10 @@ function buildLeft() {
     const preview = applyLook(defaultState(), look);
     preview.canvas = { ...preview.canvas, w: 600, h: 400 };
     return h('button', { type: 'button', class: 'look', 'aria-pressed': String(state.look === look.id), 'data-look': look.id, onClick: () => {
-      // A look is a full scene over fresh defaults; palette and canvas stay as the user set them.
+      // A look is a full recipe, palette included, over fresh defaults. Only the
+      // canvas and a partner accent carry over from what was on screen.
       const next = applyLook(defaultState(), look);
-      next.stops = state.stops; next.palette = state.palette; next.canvas = state.canvas;
+      next.canvas = state.canvas; next.accent = state.accent;
       selectedPoint = -1;
       state = next; set({ look: look.id }, { rebuild: true, structural: true });
     } }, lookThumb(preview, 'lk-' + look.id), h('span', {}, look.name));
@@ -257,7 +291,7 @@ function buildLeft() {
     h('div', { class: 'note' }, 'Stops run from the core (0%) to the edge (100%). Drag a row to move a stop; click its hex to edit.'),
     ...stopRows,
     addBtn,
-  ], `${BG[state.mode]} page`));
+  ], `${pageColor(state)} page`));
   left.append(section('Blend', [interpSeg.el, smooth.el], 'ramp'));
   paintRamp();
 }
@@ -303,6 +337,18 @@ function buildRight() {
   const sub = (key, field, opts) => slider({ ...opts, value: state[key][field], onChange: v => setSub(key, { [field]: v }) });
 
   let shape = [], extra = null;
+  if (T === 'curtain') {
+    shape = [
+      sub('curtain', 'bands', { label: 'Columns', min: 1, max: 8, step: 1 }),
+      sub('curtain', 'balance', { label: 'Mint', min: 10, max: 90, step: 1, unit: '%' }),
+      sub('curtain', 'wobble', { label: 'Bow', min: 0, max: 100, step: 1 }),
+      sub('curtain', 'soft', { label: 'Softness', min: 0, max: 100, step: 1 }),
+      sub('curtain', 'lean', { label: 'Lean', min: -30, max: 30, step: 0.5, unit: '°' }),
+      sub('curtain', 'twist', { label: 'Twist', min: 0, max: 100, step: 1, unit: '%' }),
+      sub('curtain', 'seed', { label: 'Seed', min: 1, max: 99, step: 1 }),
+    ];
+    extra = h('div', { class: 'note' }, 'Bands take the bright end of the ramp; the page is its edge. Mint sets how much of the frame they cover on every seed. Shuffle (R) rerolls the layout.');
+  }
   if (T === 'radial') shape = [
     sub('radial', 'cx', { label: 'Center X', min: -50, max: 150, step: 0.5, unit: '%' }),
     sub('radial', 'cy', { label: 'Center Y', min: -50, max: 150, step: 0.5, unit: '%' }),
@@ -363,6 +409,8 @@ function buildRight() {
   const grain = slider({ label: 'Grain', min: 0, max: 100, step: 1, value: state.grain, onChange: v => set({ grain: v }) });
   right.append(section('Finish', [grain.el]));
 
+  right.append(accentSection());
+
   const kinds = MOTIONS[T];
   const kindSeg = segmented(kinds, state.motion[T], v => set({ motion: { ...state.motion, [T]: v } }), { small: true });
   const speed = slider({ label: 'Speed', min: 0, max: 100, step: 1, value: state.motion.speed, format: v => `${duration(v)}s`, onChange: v => set({ motion: { ...state.motion, speed: v } }) });
@@ -400,6 +448,35 @@ function buildRight() {
     ),
     h('div', { class: 'note' }, note),
   ]));
+}
+
+/** Partner accent: one brand colour washed in from a corner, over any type. */
+function accentSection() {
+  const ac = state.accent;
+  const on = /^#[0-9A-F]{6}$/i.test(ac.color || '');
+  const current = on ? ac.color : '#FC72FF';
+  const apply = patch => { setSub('accent', patch); };
+  const enable = toggle('Partner accent', on, v => { apply({ color: v ? current : '' }); buildRight(); });
+  if (!on) return section('Accent', [enable.el, h('div', { class: 'note' }, 'Wash a partner colour in from one corner. Keep it to one accent, at the edge, away from the logo.')], 'partner');
+  const color = h('input', { type: 'color', value: current, 'aria-label': 'Accent colour', onInput: e => {
+    const v = e.target.value.toUpperCase(); hex.value = v; swatch.style.background = v; apply({ color: v });
+  } });
+  const swatch = h('span', { class: 'swatch', style: { background: current } }, color);
+  const hex = h('input', { class: 'hex', value: current, spellcheck: 'false', 'aria-label': 'Accent hex', onChange: e => {
+    const v = normalizeHex(e.target.value); if (!v) { e.target.value = state.accent.color; return; }
+    color.value = v; swatch.style.background = v; e.target.value = v; apply({ color: v });
+  } });
+  hex.addEventListener('keydown', e => { if (e.key === 'Enter') hex.blur(); });
+  const anchorNow = (ACCENT_ANCHORS.find(a => a[2] === ac.x && a[3] === ac.y) || [''])[0];
+  const anchor = segmented(ACCENT_ANCHORS.map(a => [a[0], a[1].replace('Top ', 'T ').replace('Bottom ', 'B ')]), anchorNow, v => {
+    const a = ACCENT_ANCHORS.find(x => x[0] === v); apply({ x: a[2], y: a[3] });
+  }, { small: true });
+  const size = slider({ label: 'Size', min: 10, max: 150, step: 1, unit: '%', value: ac.size, onChange: v => apply({ size: v }) });
+  const strength = slider({ label: 'Strength', min: 0, max: 100, step: 1, unit: '%', value: ac.strength, onChange: v => apply({ strength: v }) });
+  const row = h('div', { class: 'field', style: { gridTemplateColumns: 'auto auto 1fr' } }, h('label', {}, 'Colour'), swatch, hex);
+  const notes = [enable.el, row, anchor.el, size.el, strength.el];
+  if (state.type === 'mesh') notes.push(h('div', { class: 'note' }, 'Mesh does not take the accent. Use Curtain or a radial look for partner art.'));
+  return section('Accent', notes, 'partner');
 }
 
 /** Selected mesh point: colour well + hex + reset. Rebuilt in place on selection. */
@@ -464,7 +541,7 @@ async function meshEmbedHTML() {
   const src = (await (await fetch('src/mesh.js')).text()).replace(/^export default AcrossMesh;\s*$/m, '');
   const m = state.mesh; ensureMeshPoints(state);
   const scene = {
-    bg: BG[state.mode], cols: m.cols, rows: m.rows, seed: m.seed, grain: +(state.grain / 100 * 0.5).toFixed(3),
+    bg: pageColor(state), cols: m.cols, rows: m.rows, seed: m.seed, grain: +(state.grain / 100 * 0.5).toFixed(3),
     points: m.points.map(p => ({ x: p.x, y: p.y, color: meshPointColor(state, p), ph1: p.ph1, ph2: p.ph2 })),
     motion: { kind: state.motion.mesh, amount: state.motion.amount / 100, duration: duration(state.motion.speed) },
   };
@@ -515,8 +592,33 @@ document.addEventListener('keydown', e => {
   if ((e.key === 'p' || e.key === 'P') && state.type === 'mesh') togglePoints();
 });
 
-// Debug hook (used for tuning looks in devtools).
-window.acx = { get state() { return state; }, apply(patch) { set(patch, { rebuild: true, structural: true }); } };
+// Console API, for tuning looks in devtools and for AI agents driving a browser.
+// See AGENTS.md. Everything returns plain data so it survives a JSON hop.
+window.acx = {
+  get state() { return state; },
+  looks: () => LOOKS.map(l => ({ id: l.id, name: l.name, use: l.use, type: l.patch.type })),
+  apply(patch) { set(patch, { rebuild: true, structural: true }); return this.describe(); },
+  /** Load a look (and optionally canvas, seed, accent) the same way the ?look= link does. */
+  load(query) {
+    const s = stateFromQuery(typeof query === 'string' ? query : new URLSearchParams(query).toString());
+    if (!s) return 'Nothing to load';
+    state = s; selectedPoint = -1; buildLeft(); buildRight(); scheduleRender();
+    history.replaceState(null, '', '#s=' + encodeState(state));
+    return this.describe();
+  },
+  describe: () => ({ look: state.look, type: state.type, palette: state.palette, page: pageColor(state), canvas: [state.canvas.w, state.canvas.h], accent: state.accent.color || null }),
+  /** Frozen frame as an SVG string (raster-free, scales to any size). */
+  svg: () => renderSVG(state, { animate: false, t: currentT() }),
+  /** Frozen frame as a PNG data URL at 1x/2x/3x. */
+  async png(scale = 1) {
+    const w = state.canvas.w * scale, hh = state.canvas.h * scale;
+    const blob = state.type === 'mesh' ? await meshBlob(w, hh, currentT()) : await renderPNG(state, { t: currentT(), scale });
+    return blobToDataURL(blob);
+  },
+  download: (scale = 1) => exportPNG(scale),
+  css: () => toCSS(state),
+  link: () => location.origin + location.pathname + '#s=' + encodeState(state),
+};
 
 // ---- Boot ------------------------------------------------------------------
 buildStage();
