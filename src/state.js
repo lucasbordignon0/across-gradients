@@ -107,7 +107,7 @@ export function defaultState() {
     linear:  { angle: 107, length: 189, blur: 0 },
     mesh:    { cols: 6, rows: 4, jitter: 100, contrast: 83, seed: 13, points: structuredClone(MESH_POINTS), key: '6x4x100x13' },
     flow:    { count: 6, size: 116, blur: 52, warp: 29, wash: 50, seed: 90, blend: 'auto' },
-    stripes: { count: 28, rowH: 3.62, dy: 3.7, dx: 0.45, rot: 0, x: -25, y: -1, length: 92, opacity: 100, flip: false, mirror: false },
+    stripes: { count: 56, rowH: 9.3, dy: 7.4, dx: 3.15, rot: 17, x: 30, y: -33.5, length: 71, opacity: 100, flip: true, mirror: true },
     // Accent: an optional partner colour washed in from one corner, over any type.
     accent:  { color: '', x: 92, y: 8, size: 60, strength: 65 },
     // Every type opens still; motion is opt-in from the Motion panel.
@@ -138,7 +138,9 @@ export const TYPE_DEFAULTS = {
   linear:  { palette: 'across', spread: 83,  offset: -14,   motion: { linear: 'none', speed: 35, amount: 40 } },
   mesh:    { palette: 'glow',   spread: 100, offset: -4,    motion: { mesh: 'none', speed: 35, amount: 35 } },
   flow:    { palette: 'glow',   spread: 61,  offset: -17,   motion: { flow: 'none', speed: 35, amount: 40 } },
-  stripes: { palette: 'mint',   spread: 100, offset: 0,     motion: { stripes: 'none', speed: 50, amount: 50 } },
+  // Stripes: Aqua with the two dark stops pulled toward the core.
+  stripes: { palette: 'aqua',   spread: 79,  offset: 4,     motion: { stripes: 'none', speed: 50, amount: 50 },
+    stops: [{ color: '#0F2F27', pos: 4.5 }, { color: '#4D9385', pos: 24.5 }, { color: '#6CF9D8', pos: 62 }, { color: '#98FBE4', pos: 80 }, { color: '#D6E2E0', pos: 100 }] },
 };
 
 /** A fresh state on a type's standard. */
@@ -175,9 +177,10 @@ export function applyLook(base, look) {
   const p = look.patch;
   for (const k of Object.keys(p)) {
     if (p[k] && typeof p[k] === 'object' && !Array.isArray(p[k])) s[k] = { ...s[k], ...p[k] };
-    else s[k] = p[k];
+    else s[k] = structuredClone(p[k]);
   }
-  if (p.palette) s.stops = paletteStops(p.palette);
+  // A patch can carry tuned stops; otherwise the palette's own.
+  if (p.palette) s.stops = p.stops ? structuredClone(p.stops) : paletteStops(p.palette);
   s.look = look.id;
   return s;
 }

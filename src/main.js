@@ -254,6 +254,7 @@ function buildLeft() {
     selectedPoint = -1;
     state = next; set({ look: v }, { rebuild: true, structural: true });
   });
+  typeSeg.el.classList.add('grid3');
   left.append(section('Type', [typeSeg.el]));
 
   lookButtons = LOOKS.map(look => {

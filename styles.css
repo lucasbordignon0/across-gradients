@@ -207,6 +207,8 @@ button:focus-visible, input:focus-visible, .row:has(.row-range:focus-visible) {
   box-shadow: 0 0 0 1px var(--wash-8), 0 1px 2px rgb(0 0 0 / .04);
 }
 .seg.small > button { height: 26px; font-size: 12px; }
+/* Type picker: six options don't fit one row in the side panel, so 3 × 2. */
+.seg.grid3 { grid-auto-flow: row; grid-template-columns: repeat(3, 1fr); }
 
 /* ---------- Buttons ---------- */
 .btn {
