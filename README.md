@@ -11,7 +11,7 @@ npx --yes http-server -p 8093 -c-1 .
 ```
 
 **AI agents:** read [AGENTS.md](AGENTS.md). It has recipe links
-(`?look=curtain&size=og&seed=7`), the `window.acx` export API and the 2026
+(`?type=curtain&size=og`), the `window.acx` export API and the 2026
 brand rules, so an agent can get an on-brand image without tuning anything.
 
 ## What it does
@@ -43,17 +43,24 @@ brand rules, so an agent can get an on-brand image without tuning anything.
 - **Flow** — long, warped, blurred sheets sharing one flow direction over a soft
   directional wash, blended multiply (light) or screen (dark). Warp, Wash, Blur,
   Size, Sheets, Seed and Blend are all exposed; Shuffle (R) rerolls the layout.
-- **Looks** — whole-scene recipes, palette included, tuned to the 2026 brand
-  board: Curtain (default), Veil, Glow, Halo, Horizon, Current, Wash, Ribbon,
-  Ledger. Core reproduces the site CSS; Aurora and Dusk are dark artwork.
-  Picking a look keeps only your canvas and accent.
+- **Type standards** — picking a type loads its standard: palette, shape,
+  spread/offset and motion (Curtain: Neon, 7 columns; Radial and Linear: Across;
+  Flow and Mesh: Glow). Every type opens still; motion is opt-in. Canvas and
+  accent carry over. Curtain is Neon only: no palette
+  chips, the stops stay editable. Radial and Linear have a Blur slider that melts
+  the stop transitions.
+- **Presets** — whole-scene recipes on top of the standards (`LOOKS` in
+  `src/state.js`). Empty for now; the panel shows up once there are some. The
+  old looks (Veil, Glow, Halo, Horizon, Current, Wash, Ribbon, Ledger, Core,
+  Aurora, Dusk) are retired; their ids still load, mapped to their type's
+  standard, so old links don't break.
 - **Accent** — wash one partner colour in from a corner (all types but Mesh),
   for partner stories.
 - **Motion** — type-specific movements (sway, drift, breathe, pulse, rotate,
   sweep, shift, spin, swirl, slide, wave, fan) with Speed (loop length) and
   Amount. Space pauses the preview.
 - **Canvas** — OG (1200×630), 16:9, √2, 4:3, 1:1, 9:16 or custom pixel size.
-- **Links** — `?look=veil&size=og&seed=9&accent=FC72FF&anchor=tr&still=1`
+- **Links** — `?type=radial&size=og&seed=9&accent=FC72FF&anchor=tr&still=1`
   loads a recipe; Copy link gives a `#s=` hash with the full state.
 - **Export**
   - *Download PNG* — the frame currently on screen, at 1×/2×/3×.
@@ -79,7 +86,7 @@ AGENTS.md       guide for AI agents: recipes, link params, acx API, brand rules
 llms.txt        pointer to AGENTS.md for crawlers and agents
 styles.css      UI tokens (dapp light theme) + Sombra-style scrubbable rows
 src/color.js    OKLCH math, stop expansion / smoothing
-src/state.js    palettes, looks, defaults, stop resolution, curtain layout, URL state
+src/state.js    palettes, type standards, presets, stop resolution, curtain layout, URL state
 src/render.js   scene -> SVG (animated or frozen), PNG raster
 src/mesh.js     WebGL mesh gradient (also inlined into the HTML embed)
 src/css.js      scene -> static CSS / HTML translation

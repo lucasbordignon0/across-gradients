@@ -1,6 +1,6 @@
 import {
   PALETTES, CANVAS_PRESETS, TYPES, MOTIONS, LOOKS, BLENDS, INTERPS, ACCENT_ANCHORS,
-  defaultState, paletteStops, applyLook, findLook, duration, encodeState, decodeState, clamp, mixHex, resolvedStops,
+  defaultState, paletteStops, applyLook, findLook, typeState, TYPE_DEFAULTS, duration, encodeState, decodeState, clamp, mixHex, resolvedStops,
   ensureMeshPoints, meshPointColor, pageColor,
 } from './state.js';
 import { renderSVG, renderPNG } from './render.js';
@@ -10,20 +10,22 @@ import AcrossMesh from './mesh.js';
 import { h, section, slider, segmented, button, toggle, toast, copyText, download } from './ui.js';
 
 // ---- State -----------------------------------------------------------------
-/** Fresh sessions open on Curtain, the 2026 look; Core (the site's raw CSS) stays one click away. */
-const startState = () => applyLook(defaultState(), findLook('curtain'));
+/** Fresh sessions open on the Curtain standard. */
+const startState = () => typeState('curtain');
 
 /**
  * Query-string recipe, for people and agents who want a link instead of a hash:
- *   ?look=veil&w=1200&h=630&seed=9&accent=FC72FF&anchor=tr&still=1
+ *   ?type=radial&w=1200&h=630&seed=9&accent=FC72FF&anchor=tr&still=1
+ * `look` takes a preset id, a type id or a retired look id (mapped to its type).
  * Unknown keys are ignored. A #s= hash (Copy link) wins over the query.
  */
 function stateFromQuery(qs) {
   const q = new URLSearchParams(qs);
   if (![...q.keys()].length) return null;
-  const look = q.get('look') && findLook(q.get('look'));
-  const s = applyLook(defaultState(), look || findLook('curtain'));
-  if (q.get('palette') && PALETTES.some(p => p.id === q.get('palette'))) { s.palette = q.get('palette'); s.stops = paletteStops(s.palette); }
+  const look = findLook(q.get('look') || q.get('type') || 'curtain') || findLook('curtain');
+  const s = applyLook(defaultState(), look);
+  // Curtain is Neon only.
+  if (s.type !== 'curtain' && q.get('palette') && PALETTES.some(p => p.id === q.get('palette'))) { s.palette = q.get('palette'); s.stops = paletteStops(s.palette); }
   const preset = CANVAS_PRESETS.find(p => p.id === q.get('size'));
   if (preset) s.canvas = { preset: preset.id, w: preset.w, h: preset.h };
   const w = +q.get('w'), hh = +q.get('h');
@@ -244,7 +246,14 @@ function lookThumb(preview, uid) {
 function buildLeft() {
   left.replaceChildren();
 
-  const typeSeg = segmented(TYPES, state.type, v => { selectedPoint = -1; set({ type: v }, { rebuild: true }); });
+  // Picking a type loads its standard (palette, shape, motion). Canvas and a
+  // partner accent carry over.
+  const typeSeg = segmented(TYPES, state.type, v => {
+    const next = typeState(v);
+    next.canvas = state.canvas; next.accent = state.accent;
+    selectedPoint = -1;
+    state = next; set({ look: v }, { rebuild: true, structural: true });
+  });
   left.append(section('Type', [typeSeg.el]));
 
   lookButtons = LOOKS.map(look => {
@@ -259,7 +268,7 @@ function buildLeft() {
       state = next; set({ look: look.id }, { rebuild: true, structural: true });
     } }, lookThumb(preview, 'lk-' + look.id), h('span', {}, look.name));
   });
-  left.append(section('Looks', [h('div', { class: 'looks' }, ...lookButtons)], 'presets'));
+  if (lookButtons.length) left.append(section('Presets', [h('div', { class: 'looks' }, ...lookButtons)]));
 
   const chips = PALETTES.map(p => h('button', { type: 'button', class: 'chip', 'aria-pressed': String(state.palette === p.id), onClick: () => {
     set({ palette: p.id, stops: paletteStops(p.id) }, { structural: true });
@@ -285,7 +294,8 @@ function buildLeft() {
   const smooth = slider({ label: 'Smoothing', min: 0, max: 100, step: 1, unit: '%', value: state.smooth, onChange: v => set({ smooth: v }) });
 
   left.append(section('Palette', [
-    h('div', { class: 'chips' }, ...chips),
+    // Curtain is Neon only: no palette chips, but the stops stay editable.
+    state.type === 'curtain' ? h('div', { class: 'note' }, 'Curtain uses the Neon palette. Edit the stops below if you need to.') : h('div', { class: 'chips' }, ...chips),
     h('div', { class: 'btn-row', style: { marginTop: '6px' } }, modeSeg.el, reverseBtn.el),
     rampEl,
     h('div', { class: 'note' }, 'Stops run from the core (0%) to the edge (100%). Drag a row to move a stop; click its hex to edit.'),
@@ -355,10 +365,12 @@ function buildRight() {
     sub('radial', 'rx', { label: 'Radius X', min: 1, max: 200, step: 0.5, unit: '%' }),
     sub('radial', 'ry', { label: 'Radius Y', min: 1, max: 200, step: 0.5, unit: '%' }),
     sub('radial', 'rot', { label: 'Rotation', min: -180, max: 180, step: 1, unit: '°' }),
+    sub('radial', 'blur', { label: 'Blur', min: 0, max: 100, step: 1 }),
   ];
   if (T === 'linear') shape = [
     sub('linear', 'angle', { label: 'Angle', min: 0, max: 360, step: 1, unit: '°' }),
     sub('linear', 'length', { label: 'Length', min: 20, max: 300, step: 1, unit: '%' }),
+    sub('linear', 'blur', { label: 'Blur', min: 0, max: 100, step: 1 }),
   ];
   if (T === 'mesh') {
     const regen = (field, v) => { selectedPoint = -1; setSub('mesh', { [field]: v }); refreshPointSection(); };
@@ -596,7 +608,8 @@ document.addEventListener('keydown', e => {
 // See AGENTS.md. Everything returns plain data so it survives a JSON hop.
 window.acx = {
   get state() { return state; },
-  looks: () => LOOKS.map(l => ({ id: l.id, name: l.name, use: l.use, type: l.patch.type })),
+  /** Type standards and presets you can pass as `look=` / `type=`. */
+  looks: () => [...Object.keys(TYPE_DEFAULTS).map(t => ({ id: t, kind: 'type standard', type: t })), ...LOOKS.map(l => ({ id: l.id, name: l.name, kind: 'preset', type: l.patch.type }))],
   apply(patch) { set(patch, { rebuild: true, structural: true }); return this.describe(); },
   /** Load a look (and optionally canvas, seed, accent) the same way the ?look= link does. */
   load(query) {

@@ -37,6 +37,7 @@ export function toCSS(state) {
   if (!nativeOklch && state.interp === 'oklch') notes.push('Smoothing is baked into extra stops; set Smoothing to 0 for a compact `in oklch` rule.');
   if (state.motion[state.type] !== 'none') notes.push('Motion is not included in the CSS export. Use the SVG export for the animated version.');
   if (state.grain > 0) notes.push('Grain is not included in the CSS export.');
+  if ((state.type === 'radial' || state.type === 'linear') && state[state.type].blur > 0) notes.push('Blur is not included in the CSS export; use the SVG or PNG export to keep it.');
 
   // Partner accent as an extra layer on top of the background image.
   const ac = state.accent;

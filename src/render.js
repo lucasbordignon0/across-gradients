@@ -65,6 +65,15 @@ export function renderSVG(state, o = {}) {
 
   let body = '';
 
+  // Blur (radial, linear): a wide Gaussian over the whole gradient that melts
+  // the stop transitions so the ramp blends instead of reading as bands.
+  const softBlur = (key, amount, inner) => {
+    const sd = (amount || 0) / 100 * Math.min(W, H) * 0.3;
+    if (sd < 0.5) return inner;
+    defs.push(`<filter id="${id(key)}" filterUnits="userSpaceOnUse" x="${-W}" y="${-H}" width="${3 * W}" height="${3 * H}" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="${n(sd)}" edgeMode="duplicate"/></filter>`);
+    return `<g filter="url(#${id(key)})">${inner}</g>`;
+  };
+
   if (state.type === 'curtain') {
     // Vertical light bands, blurred almost only sideways so they stay tall and
     // clean, over the ramp's edge colour. Two blur strengths so some edges read
@@ -105,7 +114,7 @@ export function renderSVG(state, o = {}) {
     kfs.drift = t => ({ tx: a * 0.22 * W * Math.sin(TAU * t), ty: a * 0.16 * H * Math.sin(2 * TAU * t + 1) });
     kfs.pulse = t => { const s = 1 + a * 0.35 * Math.sin(TAU * t); return { sx: s, sy: s }; };
     kfs.rotate = t => ({ rot: 360 * t });
-    body = mover('r', CX, CY, kind, 0, `<rect x="${-W}" y="${-H}" width="${3 * W}" height="${3 * H}" fill="url(#${id('g')})"/>`);
+    body = softBlur('rb', p.blur, mover('r', CX, CY, kind, 0, `<rect x="${-W}" y="${-H}" width="${3 * W}" height="${3 * H}" fill="url(#${id('g')})"/>`));
   }
 
   if (state.type === 'linear') {
@@ -118,7 +127,7 @@ export function renderSVG(state, o = {}) {
     kfs.sweep = t => ({ rot: a * 40 * Math.sin(TAU * t) });
     kfs.shift = t => { const k = a * 0.35 * L * Math.sin(TAU * t); return { tx: dx * k, ty: dy * k }; };
     kfs.spin = t => ({ rot: 360 * t });
-    body = mover('l', W / 2, H / 2, kind, 0, `<rect x="${-W}" y="${-H}" width="${3 * W}" height="${3 * H}" fill="url(#${id('g')})"/>`);
+    body = softBlur('lb', p.blur, mover('l', W / 2, H / 2, kind, 0, `<rect x="${-W}" y="${-H}" width="${3 * W}" height="${3 * H}" fill="url(#${id('g')})"/>`));
   }
 
   if (state.type === 'flow') {

@@ -1,7 +1,7 @@
 # Across Gradients
 
-> Brand gradient builder for Across. Renders on-brand backgrounds (OG cards, social, slides) from named looks; export PNG, SVG or CSS.
+> Brand gradient builder for Across. Renders on-brand backgrounds (OG cards, social, slides) from per-type standards; export PNG, SVG or CSS.
 
-- [Agent guide](https://across-gradients.vercel.app/AGENTS.md): which look to use, recipe links, export API and the 2026 brand rules. Read this first.
-- [Default recipe](https://across-gradients.vercel.app/?look=curtain&size=og&seed=7&still=1): the 2026 curtain at 1200×630.
+- [Agent guide](https://across-gradients.vercel.app/AGENTS.md): which type to use, recipe links, export API and the 2026 brand rules. Read this first.
+- [Default recipe](https://across-gradients.vercel.app/?type=curtain&size=og&still=1): the Curtain standard at 1200×630.
 - [README](https://across-gradients.vercel.app/README.md): how the tool works.

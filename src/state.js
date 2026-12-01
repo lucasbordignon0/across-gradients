@@ -61,6 +61,34 @@ export function paletteStops(id) {
   return p.stops.map(([color, pos]) => ({ color, pos }));
 }
 
+/** Mesh standard: a hand-placed 6×4 grid (x, y, t, ph1, ph2), seed 13. */
+const MESH_POINTS = [
+  [0, 0, 0.453, 0.793, 0.685],
+  [14.37, 0, 0.549, 0.937, 0.035],
+  [31.54, 0, 0.559, 0.149, 0.506],
+  [65.96, 0, 0.639, 0.849, 0.464],
+  [78.65, 0, 0.716, 0.064, 0.477],
+  [100, 0, 1, 0.264, 0.253],
+  [0, 28.69, 0.268, 0.968, 0.961],
+  [9.13, 52.07, 0.471, 0.257, 0.196],
+  [37.91, 29.97, 0.443, 0.742, 0.219],
+  [57.13, 32.28, 0.642, 0.66, 0.265],
+  [82.53, 13.67, 0.912, 0.727, 0.597],
+  [100, 45.03, 0.918, 1, 0.72],
+  [0, 78.11, 0.139, 0.309, 0.963],
+  [30.82, 69.16, 0.077, 0.847, 0.717],
+  [49.32, 68.58, 0.4, 0.807, 0.589],
+  [58.57, 68.08, 0.401, 0.135, 0.471],
+  [91.34, 48.88, 0.486, 0.097, 0.326],
+  [100, 62.87, 0.783, 0.667, 0.763],
+  [0, 100, 0.034, 0.759, 0.745],
+  [27.37, 100, 0, 0.04, 0.931],
+  [40.49, 100, 0.329, 0.158, 0.907],
+  [52.53, 100, 0.367, 0.223, 0.531],
+  [73.44, 100, 0.59, 0.569, 0.226],
+  [100, 100, 0.714, 0.89, 0.753],
+].map(([x, y, t, ph1, ph2]) => ({ x, y, t, color: null, ph1, ph2 }));
+
 export function defaultState() {
   return {
     type: 'curtain',
@@ -74,15 +102,16 @@ export function defaultState() {
     smooth: 50,
     grain: 3,
     canvas: { preset: 'og', w: 1200, h: 630 },
-    curtain: { bands: 3, width: 100, soft: 30, lean: 12, twist: 55, wobble: 25, balance: 62, seed: 7 },
-    radial: { cx: 50, cy: 50, rx: 54.48, ry: 45.4, rot: 0 },
-    linear:  { angle: 135, length: 100 },
-    mesh:    { cols: 4, rows: 3, jitter: 40, contrast: 80, seed: 7, points: null, key: '' },
-    flow:    { count: 5, size: 60, blur: 45, warp: 35, wash: 40, seed: 7, blend: 'auto' },
+    curtain: { bands: 7, width: 100, soft: 30, lean: 1, twist: 87, wobble: 25, balance: 31, seed: 72 },
+    radial: { cx: 50, cy: 150, rx: 101, ry: 143, rot: 0, blur: 0 },
+    linear:  { angle: 107, length: 189, blur: 0 },
+    mesh:    { cols: 6, rows: 4, jitter: 100, contrast: 83, seed: 13, points: structuredClone(MESH_POINTS), key: '6x4x100x13' },
+    flow:    { count: 6, size: 116, blur: 52, warp: 29, wash: 50, seed: 90, blend: 'auto' },
     stripes: { count: 28, rowH: 3.62, dy: 3.7, dx: 0.45, rot: 0, x: -25, y: -1, length: 92, opacity: 100, flip: false, mirror: false },
     // Accent: an optional partner colour washed in from one corner, over any type.
     accent:  { color: '', x: 92, y: 8, size: 60, strength: 65 },
-    motion:  { curtain: 'sway', radial: 'drift', linear: 'sweep', mesh: 'drift', flow: 'drift', stripes: 'wave', speed: 50, amount: 50 },
+    // Every type opens still; motion is opt-in from the Motion panel.
+    motion:  { curtain: 'none', radial: 'none', linear: 'none', mesh: 'none', flow: 'none', stripes: 'none', speed: 50, amount: 50 },
     look: 'curtain',
   };
 }
@@ -98,57 +127,48 @@ export function duration(speed) {
 }
 
 /**
- * Looks: whole-scene recipes. Each is a patch merged over defaultState() and
- * carries its own palette, so a look always comes out the way it was tuned.
- *
- * `use` says what a look is for. Light looks follow the 2026 standard: high-key,
- * mint-led, nothing darker than aqua 500 near the middle. `site` looks reproduce
- * the across.to CSS (near-black core) and are not for marketing images.
+ * The standard for each type: what you get when you pick the type. Palette,
+ * spread/offset and motion speed are part of it (every type opens still); the shape params are in
+ * defaultState(). Curtain is Neon only (the palette chips are hidden for it;
+ * the stops can still be edited).
  */
-export const LOOKS = [
-  { id: 'curtain', name: 'Curtain', use: 'light', patch: {
-      type: 'curtain', mode: 'light', palette: 'neon', reverse: false, spread: 100, offset: 0, grain: 3,
-      curtain: { bands: 3, width: 100, soft: 30, lean: 12, twist: 55, wobble: 25, balance: 62, seed: 7 }, motion: { curtain: 'sway', speed: 30, amount: 50 } } },
-  { id: 'veil', name: 'Veil', use: 'light', patch: {
-      type: 'curtain', mode: 'light', palette: 'neon', reverse: false, spread: 100, offset: 0, grain: 3,
-      curtain: { bands: 3, width: 100, soft: 45, lean: 4, twist: 40, wobble: 20, balance: 70, seed: 21 }, motion: { curtain: 'drift', speed: 25, amount: 45 } } },
-  { id: 'glow', name: 'Glow', use: 'light', patch: {
-      type: 'radial', mode: 'light', palette: 'glow', reverse: false, spread: 100, offset: 0, grain: 3,
-      radial: { cx: 16, cy: 96, rx: 92, ry: 130, rot: -18 }, motion: { radial: 'drift', speed: 35, amount: 40 } } },
-  { id: 'halo', name: 'Halo', use: 'light', patch: {
-      type: 'radial', mode: 'light', palette: 'glow', reverse: false, spread: 100, offset: 0, grain: 3,
-      radial: { cx: 50, cy: 46, rx: 64, ry: 92, rot: 0 }, motion: { radial: 'pulse', speed: 35, amount: 35 } } },
-  { id: 'horizon', name: 'Horizon', use: 'light', patch: {
-      type: 'radial', mode: 'light', palette: 'mint', reverse: false, spread: 135, offset: 0, grain: 3,
-      radial: { cx: 4, cy: 104, rx: 78, ry: 128, rot: 58 }, motion: { radial: 'pulse', speed: 35, amount: 40 } } },
-  { id: 'current', name: 'Current', use: 'light', patch: {
-      type: 'flow', mode: 'light', palette: 'mint', reverse: false, spread: 100, offset: 0, grain: 3,
-      flow: { count: 5, size: 84, blur: 81, warp: 40, wash: 84, seed: 11, blend: 'auto' }, motion: { flow: 'drift' } } },
-  { id: 'wash', name: 'Wash', use: 'light', patch: {
-      type: 'mesh', mode: 'light', palette: 'mint', reverse: false, grain: 3,
-      mesh: { cols: 4, rows: 3, jitter: 45, contrast: 85, seed: 11, points: null, key: '' }, motion: { mesh: 'drift' } } },
-  { id: 'ribbon', name: 'Ribbon', use: 'light', patch: {
-      type: 'stripes', mode: 'light', palette: 'mint', reverse: false, spread: 100, offset: 0, grain: 3,
-      stripes: { count: 24, rowH: 6.6, dy: 6.2, dx: -5.95, rot: -15.5, x: -26, y: -28, length: 143, opacity: 92, flip: false, mirror: true },
-      motion: { stripes: 'wave', speed: 76, amount: 38 } } },
-  { id: 'ledger', name: 'Ledger', use: 'light', patch: {
-      type: 'stripes', mode: 'light', palette: 'mint', reverse: false, spread: 112, offset: 0, grain: 3,
-      stripes: { count: 28, rowH: 3.62, dy: 3.7, dx: 0.45, rot: -1.5, x: -25, y: -1, length: 92, opacity: 100, flip: false, mirror: false },
-      motion: { stripes: 'slide' } } },
-  { id: 'core', name: 'Core', use: 'site', patch: {
-      type: 'radial', mode: 'light', palette: 'across', reverse: false, spread: 100, offset: 0,
-      radial: { cx: 50, cy: 118, rx: 91, ry: 93, rot: 0 }, motion: { radial: 'drift' } } },
-  { id: 'aurora', name: 'Aurora', use: 'dark', patch: {
-      type: 'mesh', mode: 'dark', palette: 'across', reverse: true,
-      mesh: { cols: 4, rows: 3, jitter: 45, contrast: 75, seed: 5, points: null, key: '' }, motion: { mesh: 'drift' } } },
-  { id: 'dusk', name: 'Dusk', use: 'dark', patch: {
-      type: 'linear', mode: 'dark', palette: 'across', reverse: true, spread: 110, offset: -6,
-      linear: { angle: 118, length: 100 }, motion: { linear: 'shift' } } },
-];
+export const TYPE_DEFAULTS = {
+  curtain: { palette: 'neon',   spread: 100, offset: 0,     motion: { curtain: 'none', speed: 30, amount: 50 } },
+  radial:  { palette: 'across', spread: 101, offset: -12.5, motion: { radial: 'none', speed: 35, amount: 40 } },
+  linear:  { palette: 'across', spread: 83,  offset: -14,   motion: { linear: 'none', speed: 35, amount: 40 } },
+  mesh:    { palette: 'glow',   spread: 100, offset: -4,    motion: { mesh: 'none', speed: 35, amount: 35 } },
+  flow:    { palette: 'glow',   spread: 61,  offset: -17,   motion: { flow: 'none', speed: 35, amount: 40 } },
+  stripes: { palette: 'mint',   spread: 100, offset: 0,     motion: { stripes: 'none', speed: 50, amount: 50 } },
+};
 
-/** Old look ids kept working in shared links and specs. */
-const LOOK_ALIASES = { slope: 'glow' };
-export const findLook = id => LOOKS.find(l => l.id === (LOOK_ALIASES[id] || id));
+/** A fresh state on a type's standard. */
+export function typeState(type) {
+  const d = TYPE_DEFAULTS[type] ? type : 'curtain';
+  return applyLook(defaultState(), { id: d, patch: { type: d, mode: 'light', reverse: false, grain: 3, ...TYPE_DEFAULTS[d] } });
+}
+
+/**
+ * Presets: whole-scene recipes on top of the type standards. Each is a patch
+ * merged over defaultState() and carries its own palette. Empty for now: the
+ * old looks were retired in favour of the type standards above, and new
+ * presets go here as { id, name, patch }.
+ */
+export const LOOKS = [];
+
+/** Retired look ids, mapped to the type standard they now open. */
+const RETIRED_LOOKS = {
+  veil: 'curtain', glow: 'radial', halo: 'radial', horizon: 'radial', core: 'radial', slope: 'radial',
+  current: 'flow', wash: 'mesh', aurora: 'mesh', ribbon: 'stripes', ledger: 'stripes', dusk: 'linear',
+};
+/** Look up a preset by id, or a type standard by type id (or a retired look id). */
+export function findLook(id) {
+  const preset = LOOKS.find(l => l.id === id);
+  if (preset) return preset;
+  const type = TYPE_DEFAULTS[id] ? id : RETIRED_LOOKS[id];
+  if (!type) return null;
+  return { id: type, name: type, patch: { type, mode: 'light', reverse: false, grain: 3, ...TYPE_DEFAULTS[type] } };
+}
+
 
 export function applyLook(base, look) {
   const s = structuredClone(base);
